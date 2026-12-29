@@ -17,9 +17,9 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Tribes Vengeance Checkup")]
 [assembly: AssemblyCompany("Tribes: Vengeance community")]
 [assembly: AssemblyCopyright("Free and open source. Source code is included.")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
-[assembly: AssemblyInformationalVersion("1.7")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyFileVersion("1.8.0.0")]
+[assembly: AssemblyInformationalVersion("1.8")]
 
 namespace TvCheckup
 {

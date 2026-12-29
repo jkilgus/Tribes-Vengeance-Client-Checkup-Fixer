@@ -62,6 +62,7 @@ namespace TvCheckup
         public Dictionary<string, string> Files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // rel -> full source path
         public long Bytes;
         public List<string> Differ = new List<string>(), Changed = new List<string>(), CodeLeft = new List<string>(), Others = new List<string>();
+        public List<string> Hookups = new List<string>();   // settings lines in the other install that use a pack being brought over
     }
 
     public sealed class ApplyResult
@@ -430,8 +431,55 @@ namespace TvCheckup
                 all.Add(bo);
                 if (bo.Files.Count > 0 && (best == null || bo.Bytes > best.Bytes)) best = bo;
             }
-            if (best != null) best.Others = all.Where(x => x != best && x.Files.Count > 0).Select(x => x.From + " (" + x.Files.Count + " files)").ToList();
+            if (best != null)
+            {
+                best.Others = all.Where(x => x != best && x.Files.Count > 0).Select(x => x.From + " (" + x.Files.Count + " files)").ToList();
+                best.Hookups = FindHookups(best.From, ctx.Game, best.Files.Keys);
+            }
             ctx.Bring = best;
+        }
+
+        // A sound or skin pack does nothing until a settings line uses it, such as
+        //   [Spinfusor_Fired]  FlaggedSounds=(...Sound'TV_sounds_chompo.Spinfusor_FirePlasma'...)
+        // in Content\System\SoundEffects.ini. Find every such line in the other install
+        // that names a pack being brought over and that this install doesn't already have.
+        static List<string> FindHookups(string from, string here, IEnumerable<string> brought)
+        {
+            var packs = brought.Where(r => Regex.IsMatch(r, @"\.(pkg|utx|uax|usx|ukx)$", RegexOptions.IgnoreCase) && !r.StartsWith("Content/Maps/", StringComparison.OrdinalIgnoreCase))
+                               .Select(r => Path.GetFileNameWithoutExtension(r)).ToList();
+            // Plus every sound and skin pack the other install has (one may have been copied
+            // over earlier, or be a stock pack the player re-pointed or re-tuned).
+            foreach (string dir in new[] { "Content/Sounds", "Content/Skins" })
+                try { string d = Sub(from, dir); if (Directory.Exists(d)) packs.AddRange(Directory.GetFiles(d, "*.pkg").Select(Path.GetFileNameWithoutExtension)); } catch { }
+            packs = packs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var outp = new List<string>();
+            if (packs.Count == 0) return outp;
+            var rx = new Regex(@"(?<![A-Za-z0-9_])(" + string.Join("|", packs.Select(Regex.Escape)) + @")\.", RegexOptions.IgnoreCase);
+            foreach (string dir in new[] { "Content/System", "Program/Bin" })
+            {
+                string d = Sub(from, dir);
+                if (!Directory.Exists(d)) continue;
+                foreach (string f in Directory.GetFiles(d, "*.ini"))
+                {
+                    try
+                    {
+                        if (new FileInfo(f).Length > 4194304) continue;
+                        string rel = dir + "/" + Path.GetFileName(f), mineP = Sub(here, rel);
+                        var mine = File.Exists(mineP) ? new HashSet<string>(IniFile.Load(mineP).Lines.Select(l => l.Trim())) : new HashSet<string>();
+                        string section = "";
+                        foreach (string line in IniFile.Load(f).Lines)
+                        {
+                            string t = line.Trim();
+                            if (Regex.IsMatch(t, @"^\[.+\]$")) { section = t; continue; }
+                            if (t == "" || t.StartsWith(";") || !rx.IsMatch(t) || mine.Contains(t)) continue;
+                            outp.Add(rel.Replace('/', '\\') + (section != "" ? "  " + section : "") + "\r\n    " + t);
+                            if (outp.Count >= 40) return outp;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return outp;
         }
 
         // "181 maps, 114 demos, 1 sound pack, ..." for the row.
@@ -443,16 +491,20 @@ namespace TvCheckup
             int maps = count(r => r.StartsWith("Content/Maps/", StringComparison.OrdinalIgnoreCase) && r.EndsWith(".tvm", StringComparison.OrdinalIgnoreCase));
             int sounds = count(r => r.StartsWith("Content/Sounds/", StringComparison.OrdinalIgnoreCase));
             int skins = count(r => r.StartsWith("Content/Skins/", StringComparison.OrdinalIgnoreCase));
-            int demos = count(r => Regex.IsMatch(r, @"(^|/)demos?/|\.(demo\d*|tvd)$", RegexOptions.IgnoreCase));
+            int demos = count(r => Regex.IsMatch(r, @"(^|/)demos?/|\.(dem|demo\d*|tvd)$", RegexOptions.IgnoreCase));
             int profiles = count(r => r.StartsWith("Content/System/Profiles/", StringComparison.OrdinalIgnoreCase));
+            int physics = count(r => r.StartsWith("Content/HavokData/", StringComparison.OrdinalIgnoreCase));
+            int classes = count(r => r.StartsWith("Content/Classes/", StringComparison.OrdinalIgnoreCase));
             int ini = count(r => SettingsFile.IsMatch(r) && !r.StartsWith("Content/System/Profiles/", StringComparison.OrdinalIgnoreCase));
             if (maps > 0) parts.Add(maps + " map" + (maps == 1 ? "" : "s"));
             if (demos > 0) parts.Add(demos + " demo" + (demos == 1 ? "" : "s"));
             if (sounds > 0) parts.Add(sounds + " sound file" + (sounds == 1 ? "" : "s"));
             if (skins > 0) parts.Add(skins + " skin file" + (skins == 1 ? "" : "s"));
             if (profiles > 0) parts.Add(profiles + " profile" + (profiles == 1 ? "" : "s"));
+            if (physics > 0) parts.Add(physics + " map physics file" + (physics == 1 ? "" : "s"));
+            if (classes > 0) parts.Add(classes + " map support pack" + (classes == 1 ? "" : "s") + " (like bot packs)");
             if (ini > 0) parts.Add(ini + " settings/script file" + (ini == 1 ? "" : "s"));
-            int other = rels.Count - maps - sounds - skins - demos - profiles - ini;
+            int other = rels.Count - maps - sounds - skins - demos - profiles - ini - physics - classes;
             if (other > 0) parts.Add(other + " other");
             return string.Join(", ", parts) + string.Format(" ({0:N1} GB)", bo.Bytes / 1073741824.0);
         }
@@ -899,10 +951,15 @@ namespace TvCheckup
                     var bo = ctx.Bring;
                     if (bo == null) { r.Summary = ctx.Games.Count > 1 ? "nothing in your other installs that this one is missing" : "no other install found"; break; }
                     r.Status = FixStatus.Fix;
-                    r.Summary = "from " + bo.From + ": " + BringSummary(bo);
+                    r.Summary = "from " + bo.From + ": " + BringSummary(bo) + (bo.Hookups.Count > 0 ? "; " + bo.Hookups.Count + " settings line(s) to copy by hand (see What is this?)" : "");
                     var d = new List<string> { "Copies from:\r\n  " + bo.From + "\r\ninto this install:\r\n  " + g, "", "Files (only ones missing here):" };
                     d.AddRange(bo.Files.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(40).Select(x => "  " + x.Replace('/', '\\')));
                     if (bo.Files.Count > 40) d.Add("  ... and " + (bo.Files.Count - 40) + " more");
+                    if (bo.Hookups.Count > 0)
+                    {
+                        d.Add(""); d.Add("TO SWITCH ON your sound/skin packs: these lines in your other install use them, and this install doesn't have them. Copy each line into the same file, under the same [section], in this install (it replaces that section's line for the same thing):");
+                        d.AddRange(bo.Hookups.Select(x => "  " + x));
+                    }
                     if (bo.Differ.Count > 0)
                     {
                         d.Add(""); d.Add("Not copied: these settings files are different in your other install. Compare them by hand if you want something from them" +

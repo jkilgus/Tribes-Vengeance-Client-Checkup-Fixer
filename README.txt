@@ -1,4 +1,4 @@
-Tribes: Vengeance Checkup 1.7
+Tribes: Vengeance Checkup 1.8
 =============================
 
 One program that looks at the Tribes: Vengeance already installed on your PC,
@@ -111,12 +111,18 @@ What it does NOT do
 
 Checking the program yourself
 - The exe's SHA-256 is:
-  3acb59a3fe21ea24f131b2a0f61f52ec31c91a3f37b94a96ae8c8a52f48e061d
+  3ec4cbc2dd217b8c66b840f167900a459ffe95b38e12adffc2fd6ec3b126fd3d
   (In PowerShell: Get-FileHash "Tribes Vengeance Checkup.exe")
 - Right-click the exe > Properties > Details shows its name and version.
 - "source" has every line of it. To build your own copy from that source with
   the C# compiler that already comes with Windows, double-click
   source\build.bat. Your build works the same, but its hash will differ.
+
+What changed in 1.8
+- Bring-over now shows the exact settings lines that switch on your
+  sound and skin packs (file, [section] and line), so you can copy them in.
+- Bring-over also counts map physics files (HavokData), demos saved in
+  Program\Bin and map support packs (like the bot pack 5 bot maps need).
 
 What changed in 1.7
 - New: bring maps, demos, sound packs, skins, profiles and scripts over

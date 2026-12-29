@@ -53,7 +53,7 @@ namespace TvCheckup
     public static class AppInfo
     {
         public const string Name = "Tribes Vengeance Checkup";
-        public const string Version = "1.7";
+        public const string Version = "1.8";
 
         // The exe's own icon (from app.ico), for the title bar and taskbar.
         public static Icon AppIcon()

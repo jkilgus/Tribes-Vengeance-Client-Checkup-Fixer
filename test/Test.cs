@@ -210,15 +210,23 @@ class T
         W(oldi + "/Program/Bin/game.log", "log");
         W(oldi + "/Program/Bin/User.ini", "old binds");
         W(oldi + "/Content/Maps/Autosave1.tvm", "autosave");
+        W(oldi + "/Content/HavokData/MP-BEML7-Faith.mopp", "physics");
+        W(oldi + "/Program/Bin/match1.dem", "demo2");
+        W(oldi + "/Content/Classes/BaseBotsSTS.pkg", "bots");
+        string sfxStock = "[Spinfusor_Fired]\r\nFlaggedSounds=(Sounds=(Sound'TV_sounds.Spinfusor_FirePlasma'),Volume=1.0)\r\n[Other]\r\nX=1\r\n";
+        W(fresh + "/Content/System/SoundEffects.ini", sfxStock);
+        W(oldi + "/Content/System/SoundEffects.ini", sfxStock.Replace("Sound'TV_sounds.Spinfusor", "Sound'TV_sounds_chompo.Spinfusor"));
         W(fresh + "/Content/Sounds/Weapons.pkg", "stock sounds"); W(oldi + "/Content/Sounds/Weapons.pkg", "my replaced sounds!");
         Engine.OverrideShortcuts = new List<ShortcutInfo>();   // only the two Games folders
         var fc = Engine.BuildContext(fresh); var fr = Engine.Scan(fc).First(r => r.Id == "bringover");
         Console.WriteLine("  bring row: " + fr.Summary);
         Console.WriteLine("  detail: " + fr.Detail.Replace("\r\n", "\n    "));
         Check(fr.Status == FixStatus.Fix && !fr.DefaultOn && fc.Bring.From == Path.GetFullPath(oldi), "bring-over offered (unticked) from the old install");
-        var want = new[] { "Content/Maps/MP-BEML7-Faith.tvm", "Content/Maps/MP-VM-Isle.tvm", "Content/Demos/game1.tvd", "Content/Sounds/TV_sounds_chompo.pkg", "Content/System/Profiles/James.ini", "Content/System/WepR.ini" };
+        var want = new[] { "Content/HavokData/MP-BEML7-Faith.mopp", "Program/Bin/match1.dem", "Content/Classes/BaseBotsSTS.pkg", "Content/Maps/MP-BEML7-Faith.tvm", "Content/Maps/MP-VM-Isle.tvm", "Content/Demos/game1.tvd", "Content/Sounds/TV_sounds_chompo.pkg", "Content/System/Profiles/James.ini", "Content/System/WepR.ini" };
         Check(fc.Bring.Files.Count == want.Length && want.All(w => fc.Bring.Files.ContainsKey(w)), "exactly the player's files are picked (" + string.Join(", ", fc.Bring.Files.Keys) + ")");
         Check(fc.Bring.Differ.Contains("Content/System/TribesHUD.ini") && fc.Bring.Differ.Any(x => x.StartsWith("Program/Bin/User.ini")) && fc.Bring.CodeLeft.Contains("Program/Bin/FlagHUD.u"), "different HUD ini, old User.ini and add-on .u are listed, not copied");
+        Check(fc.Bring.Hookups.Count == 1 && fc.Bring.Hookups[0].Contains("[Spinfusor_Fired]") && fc.Bring.Hookups[0].Contains("TV_sounds_chompo.Spinfusor_FirePlasma") && fc.Bring.Hookups[0].StartsWith("Content\\System\\SoundEffects.ini"), "the line that switches the sound pack on is shown with file and section");
+        Check(fr.Detail.Contains("TO SWITCH ON") && fr.Summary.Contains("1 settings line"), "row tells the player to copy it");
         Check(fc.Bring.Changed.Contains("Content/Sounds/Weapons.pkg") && !fc.Bring.Files.ContainsKey("Content/Maps/Autosave1.tvm"), "replaced pack listed, autosave skipped");
         var fres = Engine.Apply(fc, new List<string> { "bringover" }, s2 => Console.WriteLine("  progress: " + s2));
         foreach (var l in fres.Log) Console.WriteLine("  log: " + l);
