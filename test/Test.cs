@@ -55,10 +55,12 @@ class T
         Check(reloc.Status == FixStatus.Fix && reloc.Detail.Contains("-exec=WepR.INI") && reloc.Detail.Contains("Run as administrator"), "relocate row shows the player's options and run-as");
 
         Check(scan.First(r => r.Id == "cursor").Status == FixStatus.Fix, "cursor row needs fixing on the stock GuiBase.ini");
+        var demo = scan.First(r => r.Id == "demorate");
+        Check(demo.Status == FixStatus.Fix && demo.DefaultOn && demo.Detail.Contains("now: 60"), "demo recording rate row needs fixing on the stock 60");
         var hack = scan.First(r => r.Id == "oldnofog");
         Console.WriteLine("  hack row: " + hack.Summary + " | " + hack.Detail.Replace("\r\n", " | "));
         Check(hack.Status == FixStatus.Fix && hack.DefaultOn && hack.Detail.Contains("TVinjekkt.ini") && hack.Detail.Contains("WepR.ini"), "old no-fog hack found, fog script mentioned but not touched");
-        var ids = new List<string> { "oldnofog", "cursor", "relocate", "net", "videomem", "cache", "compat", "shortcut", "hidden", "readonly" };
+        var ids = new List<string> { "oldnofog", "cursor", "demorate", "relocate", "net", "videomem", "cache", "compat", "shortcut", "hidden", "readonly" };
         var res = Engine.Apply(ctx, ids, s => Console.WriteLine("  progress: " + s));
         foreach (var l in res.Log) Console.WriteLine("  log: " + l);
         Check(res.Game == Path.GetFullPath(dest), "fixes went to the copy");
@@ -77,6 +79,10 @@ class T
         Check(new FileInfo(bin + "/User.ini").IsReadOnly && R(bin + "/TV_CD_DVD.ini") == File.ReadAllText(Path.Combine(real, "TV_CD_DVD.ini")), "original install untouched");
         var ini = IniFile.Load(dest + "/Program/Bin/TV_CD_DVD.ini");
         Check(ini.Get("IpDrv.TcpNetDriver", "MaxClientRate") == "100000" && ini.Get("Compatibility", "RequireMinSpec") == "False", "net + video-mem values in the copy");
+        Check(ini.Get("Engine.DemoRecDriver", "NetServerMaxTickRate") == "200" && ini.Get("IpDrv.TcpNetDriver", "NetServerMaxTickRate") != "200", "demo recording rate is 200 in the copy, the net driver's own tick rate is not the one changed");
+        ini.Set("Engine.DemoRecDriver", "NetServerMaxTickRate", "240"); ini.Save();
+        Check(Engine.Scan(Engine.BuildContext(dest)).First(r => r.Id == "demorate").Status == FixStatus.Ok, "a demo recording rate above 200 is left alone");
+        ini.Set("Engine.DemoRecDriver", "NetServerMaxTickRate", "200"); ini.Save();
         Check(Platform.GetCompatMode(dstExe) == "~ HIGHDPIAWARE RUNASADMIN", "copy keeps its entry, gets RUNASADMIN carried, XP mode cleaned (got '" + Platform.GetCompatMode(dstExe) + "')");
         Check(res.ShortcutMade == "" && res.CopiedBytes > 5000, "result knows the copy size (no shortcut under Mono)");
         string oldNote = Engine.OldShortcutNote(game, Engine.OverrideShortcuts), instNote = Engine.OldInstallNote(game, res.CopiedBytes);
