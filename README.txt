@@ -1,4 +1,4 @@
-Tribes: Vengeance Checkup 1.6
+Tribes: Vengeance Checkup 1.7
 =============================
 
 One program that looks at the Tribes: Vengeance already installed on your PC,
@@ -69,6 +69,14 @@ What it checks and can fix (all on YOUR side, the client)
   -exec=WepR.INI for your weapon positions, and only adds what's missing.
   Your own shortcut isn't touched. If it already has both, nothing to do.
 - Settings and saves Windows hid in its VirtualStore folder brought back.
+- Your stuff from another install (optional, never ticked for you). With a
+  fresh install next to an old one, it copies over everything the old one
+  has and the new one doesn't: extra maps, demos, sound packs, skin packs,
+  profiles, HUD layouts and scripts. It never overwrites a file, never
+  copies code packages (.u/.dll, which can get you kicked with "Corrupt Game
+  Files"), and only lists settings files and packs that differ, so you can
+  copy what you want by hand. Undo moves the copied files back out.
+  (Moving out of Program Files already brings everything along.)
 - Striker's old no-fog hack (Program\Bin\Entry.dll, plus TVinjekkt.exe and
   Tribes3dll.exe). It puts "anon"/"admin" text in the corner and a little
   arrow in the middle of the screen. Fog is now done by the servers' NoFog
@@ -103,12 +111,18 @@ What it does NOT do
 
 Checking the program yourself
 - The exe's SHA-256 is:
-  7822b2e25e4b3d939f5d5d6f9ef297889ea0d653d4f70902bf6f5a7a5462b51f
+  3acb59a3fe21ea24f131b2a0f61f52ec31c91a3f37b94a96ae8c8a52f48e061d
   (In PowerShell: Get-FileHash "Tribes Vengeance Checkup.exe")
 - Right-click the exe > Properties > Details shows its name and version.
 - "source" has every line of it. To build your own copy from that source with
   the C# compiler that already comes with Windows, double-click
   source\build.bat. Your build works the same, but its hash will differ.
+
+What changed in 1.7
+- New: bring maps, demos, sound packs, skins, profiles and scripts over
+  from another install.
+- Finds more installs: any "Tribes Vengeance..." folder in C:\Games,
+  D:\Games, C:\ or D:\.
 
 What changed in 1.6
 - New: finds Striker's old no-fog hack (Entry.dll and its injectors) and

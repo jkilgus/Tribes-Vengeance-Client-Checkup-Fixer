@@ -189,6 +189,46 @@ class T
         File.WriteAllText(hosts, "# nothing\r\n");
         Check(Engine.Scan(Engine.BuildContext(hg)).First(r => r.Id == "hosts").Summary.Contains("normal"), "plain hosts file is OK");
 
+        // ---------------- bring stuff over from another install
+        string fresh = root + "/Games/Tribes Vengeance Fresh", oldi = root + "/Games/Tribes Vengeance Old";
+        foreach (string gg in new[] { fresh, oldi })
+        {
+            W(gg + "/Program/Bin/TV_CD_DVD.exe", "fake exe");
+            File.Copy(Path.Combine(real, "TV_CD_DVD.ini"), gg + "/Program/Bin/TV_CD_DVD.ini");
+            W(gg + "/Content/Maps/MP-Stock.tvm", "stock map");
+            W(gg + "/Content/System/TribesHUD.ini", gg == fresh ? "stock hud" : "my hud layout");
+        }
+        W(oldi + "/Content/Maps/MP-BEML7-Faith.tvm", new string('f', 30000));
+        W(oldi + "/Content/Maps/MP-VM-Isle.tvm", "isle");
+        W(oldi + "/Content/Demos/game1.tvd", "demo1");
+        W(oldi + "/Content/Sounds/TV_sounds_chompo.pkg", "softer spinfusor");
+        W(oldi + "/Content/System/Profiles/James.ini", "profile");
+        W(oldi + "/Content/System/WepR.ini", "weapon lines");
+        W(oldi + "/Program/Bin/FlagHUD.u", "addon code");
+        W(oldi + "/Program/Bin/Entry.dll", "hack"); W(oldi + "/Program/Bin/TVinjekkt.ini", "hack cfg");
+        W(oldi + "/old-nofog-hack-backup/x.txt", "backup stuff");
+        W(oldi + "/Program/Bin/game.log", "log");
+        W(oldi + "/Program/Bin/User.ini", "old binds");
+        W(oldi + "/Content/Maps/Autosave1.tvm", "autosave");
+        W(fresh + "/Content/Sounds/Weapons.pkg", "stock sounds"); W(oldi + "/Content/Sounds/Weapons.pkg", "my replaced sounds!");
+        Engine.OverrideShortcuts = new List<ShortcutInfo>();   // only the two Games folders
+        var fc = Engine.BuildContext(fresh); var fr = Engine.Scan(fc).First(r => r.Id == "bringover");
+        Console.WriteLine("  bring row: " + fr.Summary);
+        Console.WriteLine("  detail: " + fr.Detail.Replace("\r\n", "\n    "));
+        Check(fr.Status == FixStatus.Fix && !fr.DefaultOn && fc.Bring.From == Path.GetFullPath(oldi), "bring-over offered (unticked) from the old install");
+        var want = new[] { "Content/Maps/MP-BEML7-Faith.tvm", "Content/Maps/MP-VM-Isle.tvm", "Content/Demos/game1.tvd", "Content/Sounds/TV_sounds_chompo.pkg", "Content/System/Profiles/James.ini", "Content/System/WepR.ini" };
+        Check(fc.Bring.Files.Count == want.Length && want.All(w => fc.Bring.Files.ContainsKey(w)), "exactly the player's files are picked (" + string.Join(", ", fc.Bring.Files.Keys) + ")");
+        Check(fc.Bring.Differ.Contains("Content/System/TribesHUD.ini") && fc.Bring.Differ.Any(x => x.StartsWith("Program/Bin/User.ini")) && fc.Bring.CodeLeft.Contains("Program/Bin/FlagHUD.u"), "different HUD ini, old User.ini and add-on .u are listed, not copied");
+        Check(fc.Bring.Changed.Contains("Content/Sounds/Weapons.pkg") && !fc.Bring.Files.ContainsKey("Content/Maps/Autosave1.tvm"), "replaced pack listed, autosave skipped");
+        var fres = Engine.Apply(fc, new List<string> { "bringover" }, s2 => Console.WriteLine("  progress: " + s2));
+        foreach (var l in fres.Log) Console.WriteLine("  log: " + l);
+        Check(want.All(w => File.Exists(fresh + "/" + w)) && R(fresh + "/Content/Sounds/TV_sounds_chompo.pkg") == "softer spinfusor", "files brought over");
+        Check(R(fresh + "/Content/System/TribesHUD.ini") == "stock hud" && !File.Exists(fresh + "/Program/Bin/FlagHUD.u") && !File.Exists(fresh + "/Program/Bin/Entry.dll") && !File.Exists(fresh + "/Program/Bin/TVinjekkt.ini") && !Directory.Exists(fresh + "/old-nofog-hack-backup"), "nothing overwritten; no code, hack or backup files");
+        Check(File.Exists(oldi + "/Content/Maps/MP-BEML7-Faith.tvm") && File.Exists(oldi + "/Program/Bin/FlagHUD.u"), "other install unchanged");
+        Check(Engine.Scan(Engine.BuildContext(fresh)).First(r => r.Id == "bringover").Status == FixStatus.Ok, "rescan: nothing left to bring");
+        var fu = Engine.UndoLast(fresh); foreach (var l in fu) Console.WriteLine("  undo: " + l);
+        Check(!want.Any(w => File.Exists(fresh + "/" + w)) && File.Exists(fresh + "/Content/Maps/MP-Stock.tvm"), "undo moved the brought files out, kept the install's own");
+
         Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
         return fails;
     }

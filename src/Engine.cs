@@ -40,6 +40,7 @@ namespace TvCheckup
         public bool Win10, InProgramFiles;
         public string Destination = "";
         public string ExistingCopy = "";        // a copy the Checkup already made of this install
+        public BringOver Bring;                 // the other install with the most of the player's stuff missing here
         public Resolution Res = new Resolution();
         public List<HiddenFile> Hidden = new List<HiddenFile>();
         public List<HostsLine> HostsLines;      // null = hosts file couldn't be read
@@ -52,6 +53,15 @@ namespace TvCheckup
     {
         public string Id, Title, Why; public bool DefaultOn = true; public Want[] Wants;
         public bool WritesGame = true;     // false = only touches the user's own Windows settings
+    }
+
+    // Player files another install has and this one doesn't.
+    public sealed class BringOver
+    {
+        public string From = "";
+        public Dictionary<string, string> Files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // rel -> full source path
+        public long Bytes;
+        public List<string> Differ = new List<string>(), Changed = new List<string>(), CodeLeft = new List<string>(), Others = new List<string>();
     }
 
     public sealed class ApplyResult
@@ -122,6 +132,11 @@ namespace TvCheckup
                 places.Add(b + @"\VUGames\Tribes Vengeance");
                 places.Add(b + @"\Tribes Vengeance");
             }
+            // Also "Tribes Vengeance 2", "Tribes Vengeance Community" and the like.
+            var parents = new List<string> { @"C:\Games", @"D:\Games", @"C:\", @"D:\" };
+            if (!string.IsNullOrEmpty(OverrideDestination)) parents.Add(Path.GetDirectoryName(Norm(OverrideDestination)));
+            foreach (string b in parents)
+                try { if (Directory.Exists(b)) places.AddRange(Directory.GetDirectories(b, "Tribes Vengeance*")); } catch { }
             var games = new List<string>();
             foreach (string p in places)
             {
@@ -169,12 +184,9 @@ namespace TvCheckup
             var ctx = new Context();
             ctx.Shortcuts = OverrideShortcuts ?? Platform.GetGameShortcuts(ExeName, BackupFolder);
             ctx.Win10 = Platform.IsWin10Plus();
+            ctx.Games = FindGames(ctx.Shortcuts);
             if (!string.IsNullOrEmpty(preferGame) && IsGame(preferGame)) ctx.Game = Norm(preferGame);
-            else
-            {
-                ctx.Games = FindGames(ctx.Shortcuts);
-                if (ctx.Games.Count > 0) ctx.Game = ctx.Games[0];
-            }
+            else if (ctx.Games.Count > 0) ctx.Game = ctx.Games[0];
             if (ctx.HasGame)
             {
                 ctx.InProgramFiles = IsProtected(ctx.Game);
@@ -183,6 +195,7 @@ namespace TvCheckup
                 string hidden = string.IsNullOrEmpty(OverrideHiddenRoot) ? HiddenRoot(ctx.Game) : OverrideHiddenRoot;
                 ctx.Hidden = GetHiddenFiles(ctx.Game, hidden);
                 if (RelocatedFrom(ctx.Game) == "") ctx.ExistingCopy = FindCopyOf(ctx.Game, ctx.Shortcuts);
+                try { FindBringOver(ctx); } catch { ctx.Bring = null; }
                 try { ctx.HostsLines = MasterLines(HostsFile(), true); } catch { ctx.HostsLines = null; }
                 // Only worth asking when no stale line is muddling the answer and we added none.
                 if (ctx.HostsLines != null && !ctx.HostsLines.Any(x => x.Dead || x.Ours))
@@ -340,6 +353,108 @@ namespace TvCheckup
         {
             using (var st = File.OpenRead(f)) using (var h = SHA256.Create())
                 return BitConverter.ToString(h.ComputeHash(st)).Replace("-", "");
+        }
+
+        // ------------------------------------------------------------ bring stuff over from another install
+        // Everything the player collected (maps, demos, sound packs, skins, profiles, HUD and
+        // scripts) that the other install has and this one doesn't. Never code: an extra or
+        // different .u/.dll is what gets players kicked with "Corrupt Game Files", and the
+        // old no-fog hack is a .dll. Nothing that exists here is ever overwritten.
+        static readonly Regex NeverBring = new Regex(@"\.(u|dll|exe|int|ucl|uxx|log|tmp|md5|lnk|bat|cmd|ps1|msi)$", RegexOptions.IgnoreCase);
+        static readonly Regex CodeFile = new Regex(@"\.(u|dll|int|ucl)$", RegexOptions.IgnoreCase);
+        static readonly Regex SettingsFile = new Regex(@"\.ini$", RegexOptions.IgnoreCase);
+
+        static bool SkipFolder(string rel)
+        {
+            string top = rel.Split('/')[0];
+            return top.Equals(BackupFolder, StringComparison.OrdinalIgnoreCase) || top.IndexOf("backup", StringComparison.OrdinalIgnoreCase) >= 0
+                || rel.StartsWith("Program/Cache/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static Dictionary<string, string> PlayerFiles(string game)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string root = Norm(game);
+            foreach (string f in Platform.SafeFiles(root, "*"))
+            {
+                string rel = f.Substring(root.Length + 1).Replace('\\', '/');
+                if (!SkipFolder(rel)) map[rel] = f;
+            }
+            // A Program Files install may have newer files (demos, settings) in VirtualStore.
+            string vs = IsProtected(game) ? HiddenRoot(game) : "";
+            if (vs != "" && Directory.Exists(vs))
+            {
+                string vroot = Norm(vs);
+                foreach (string f in Platform.SafeFiles(vroot, "*"))
+                {
+                    string rel = f.Substring(vroot.Length + 1).Replace('\\', '/'), have;
+                    if (SkipFolder(rel)) continue;
+                    if (!map.TryGetValue(rel, out have) || File.GetLastWriteTimeUtc(f) > File.GetLastWriteTimeUtc(have)) map[rel] = f;
+                }
+            }
+            return map;
+        }
+
+        public static void FindBringOver(Context ctx)
+        {
+            var here = PlayerFiles(ctx.Game);
+            BringOver best = null;
+            var all = new List<BringOver>();
+            foreach (string other in ctx.Games.Where(g => !SamePath(g, ctx.Game)))
+            {
+                var bo = new BringOver { From = other };
+                foreach (var kv in PlayerFiles(other))
+                {
+                    string rel = kv.Key, mine;
+                    string name = Path.GetFileName(rel);
+                    if (HackFiles.Contains(name, StringComparer.OrdinalIgnoreCase) || HackPatterns.Any(pt => Regex.IsMatch(name, "^" + Regex.Escape(pt).Replace("\\*", ".*") + "$", RegexOptions.IgnoreCase))) continue;
+                    if (here.TryGetValue(rel, out mine))
+                    {
+                        // Same file name in both: never copied. Settings that differ are listed.
+                        try
+                        {
+                            if (SettingsFile.IsMatch(rel)) { if (new FileInfo(mine).Length < 1048576 && Hash(mine) != Hash(kv.Value)) bo.Differ.Add(rel); }
+                            else if (new FileInfo(mine).Length != new FileInfo(kv.Value).Length) bo.Changed.Add(rel);   // e.g. a replaced sound or skin pack
+                        }
+                        catch { }
+                        continue;
+                    }
+                    if (CodeFile.IsMatch(rel)) { bo.CodeLeft.Add(rel); continue; }
+                    // The game's own settings (net values, keys, video) are made fresh by each
+                    // install; an old copy is listed, not brought over.
+                    if (rel.StartsWith("Program/Bin/", StringComparison.OrdinalIgnoreCase) && SettingsFile.IsMatch(rel)) { bo.Differ.Add(rel + "   (only in the other install)"); continue; }
+                    if (NeverBring.IsMatch(rel) || name.IndexOf("autosave", StringComparison.OrdinalIgnoreCase) >= 0 || rel.IndexOf("/autosave", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    bo.Files[rel] = kv.Value;
+                    try { bo.Bytes += new FileInfo(kv.Value).Length; } catch { }
+                }
+                all.Add(bo);
+                if (bo.Files.Count > 0 && (best == null || bo.Bytes > best.Bytes)) best = bo;
+            }
+            if (best != null) best.Others = all.Where(x => x != best && x.Files.Count > 0).Select(x => x.From + " (" + x.Files.Count + " files)").ToList();
+            ctx.Bring = best;
+        }
+
+        // "181 maps, 114 demos, 1 sound pack, ..." for the row.
+        static string BringSummary(BringOver bo)
+        {
+            var rels = bo.Files.Keys.ToList();
+            Func<Func<string, bool>, int> count = f => rels.Count(f);
+            var parts = new List<string>();
+            int maps = count(r => r.StartsWith("Content/Maps/", StringComparison.OrdinalIgnoreCase) && r.EndsWith(".tvm", StringComparison.OrdinalIgnoreCase));
+            int sounds = count(r => r.StartsWith("Content/Sounds/", StringComparison.OrdinalIgnoreCase));
+            int skins = count(r => r.StartsWith("Content/Skins/", StringComparison.OrdinalIgnoreCase));
+            int demos = count(r => Regex.IsMatch(r, @"(^|/)demos?/|\.(demo\d*|tvd)$", RegexOptions.IgnoreCase));
+            int profiles = count(r => r.StartsWith("Content/System/Profiles/", StringComparison.OrdinalIgnoreCase));
+            int ini = count(r => SettingsFile.IsMatch(r) && !r.StartsWith("Content/System/Profiles/", StringComparison.OrdinalIgnoreCase));
+            if (maps > 0) parts.Add(maps + " map" + (maps == 1 ? "" : "s"));
+            if (demos > 0) parts.Add(demos + " demo" + (demos == 1 ? "" : "s"));
+            if (sounds > 0) parts.Add(sounds + " sound file" + (sounds == 1 ? "" : "s"));
+            if (skins > 0) parts.Add(skins + " skin file" + (skins == 1 ? "" : "s"));
+            if (profiles > 0) parts.Add(profiles + " profile" + (profiles == 1 ? "" : "s"));
+            if (ini > 0) parts.Add(ini + " settings/script file" + (ini == 1 ? "" : "s"));
+            int other = rels.Count - maps - sounds - skins - demos - profiles - ini;
+            if (other > 0) parts.Add(other + " other");
+            return string.Join(", ", parts) + string.Format(" ({0:N1} GB)", bo.Bytes / 1073741824.0);
         }
 
         // ------------------------------------------------------------ hosts file
@@ -588,6 +703,8 @@ namespace TvCheckup
                     Why = "If the community's master server ever goes down again (or the tribesv.org name stops working), the in-game server list goes empty. This adds lines to Windows' hosts file that send the server list to a backup master that is answering right now (by default James's, chompo.asuscomm.com; put other names or addresses, one per line, in backup-masters.txt next to this program to try those first).\r\n\r\nIt is only offered while the normal server list isn't answering, and it's never ticked for you. The lines are marked as added by the Checkup. When they're there, this row offers to take them out again, and if the backup ever stops answering, the hosts-file check above turns them off. The hosts file is backed up first, Undo puts it back, and it needs admin permission." },
                 new FixDef { Id = "oldnofog", Title = "Remove the old no-fog hack (Entry.dll)",
                     Why = "Striker's old no-fog hack is Program\\Bin\\Entry.dll, which the game loads by itself at startup (no normal install has it), plus the injector programs TVinjekkt.exe and Tribes3dll.exe. It turns fog off by hooking the graphics, and it also puts \"anon\" or \"admin\" text in the top left and a permanent little arrow in the middle of the screen. Fog is now handled by the servers' NoFog mod, with fog levels you pick in game.\r\n\r\nThis moves those files into the Checkup's backup folder (nothing is deleted) and Undo puts them back. Fog lines in your own startup scripts (like DistanceFog lines in WepR.ini) are yours, so they're left alone." },
+                new FixDef { Id = "bringover", DefaultOn = false, Title = "Bring your maps, demos and sound packs over from your other install",
+                    Why = "When Tribes is installed more than once (for example a fresh community install next to your old one), your old install can have things the new one doesn't: extra maps, demo recordings, custom sound packs, skin packs, profiles, HUD layouts and startup scripts.\r\n\r\nThis copies every file your other install has and this one DOESN'T. It never overwrites a file that's already here, so this install's own settings stay as they are; settings files that differ are only listed, for you to compare by hand. Code packages (.u, .dll) are left out on purpose: a different or extra package is exactly what gets you kicked from servers with \"Corrupt Game Files\", so those are listed too. Your other install isn't changed, and Undo moves the copied files back out." },
                 new FixDef { Id = "cache", Title = "Lower CacheSizeMegs if it is set crash-high",
                     Why = "A too-large cache (some guides say half your video memory) crashes the game. This sets a safe 256, only when yours is above 512." },
                 new FixDef { Id = "resolution", Title = "Set a sensible resolution for your screen",
@@ -777,6 +894,27 @@ namespace TvCheckup
                         (fogScripts.Count > 0 ? "\r\n\r\nNot touched: fog lines in your own scripts (" + string.Join(", ", fogScripts) + "). They change fog when you run them; take those lines out if you want the server's fog setting to win." : "");
                     break;
                 }
+                case "bringover":
+                {
+                    var bo = ctx.Bring;
+                    if (bo == null) { r.Summary = ctx.Games.Count > 1 ? "nothing in your other installs that this one is missing" : "no other install found"; break; }
+                    r.Status = FixStatus.Fix;
+                    r.Summary = "from " + bo.From + ": " + BringSummary(bo);
+                    var d = new List<string> { "Copies from:\r\n  " + bo.From + "\r\ninto this install:\r\n  " + g, "", "Files (only ones missing here):" };
+                    d.AddRange(bo.Files.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).Take(40).Select(x => "  " + x.Replace('/', '\\')));
+                    if (bo.Files.Count > 40) d.Add("  ... and " + (bo.Files.Count - 40) + " more");
+                    if (bo.Differ.Count > 0)
+                    {
+                        d.Add(""); d.Add("Not copied: these settings files are different in your other install. Compare them by hand if you want something from them" +
+                            (bo.Files.Keys.Any(x => x.StartsWith("Content/Sounds/", StringComparison.OrdinalIgnoreCase)) ? " (a custom sound pack is usually switched on by a line in one of these, so copy that line over):" : ":"));
+                        d.AddRange(bo.Differ.Take(30).Select(x => "  " + x.Replace('/', '\\')));
+                    }
+                    if (bo.Changed.Count > 0) { d.Add(""); d.Add("Not copied: files both installs have, but in different versions (your own replaced packs, or the other way round). Copy one by hand if it's yours:"); d.AddRange(bo.Changed.Take(30).Select(x => "  " + x.Replace('/', '\\'))); if (bo.Changed.Count > 30) d.Add("  ... and " + (bo.Changed.Count - 30) + " more"); }
+                    if (bo.CodeLeft.Count > 0) { d.Add(""); d.Add("Not copied: code packages only your other install has (HUD add-ons and mods). Add them by hand only if you know the servers you play on have the same versions, or you may get the \"Corrupt Game Files\" kick. Some maps (for example bot maps) need one of these to load:"); d.AddRange(bo.CodeLeft.Take(30).Select(x => "  " + x.Replace('/', '\\'))); }
+                    if (bo.Others.Count > 0) { d.Add(""); d.Add("Other installs also have files this one is missing. After this, press Check again to bring theirs too: " + string.Join("; ", bo.Others)); }
+                    r.Detail = string.Join("\r\n", d);
+                    break;
+                }
                 case "cache":
                 {
                     string p = Sub(g, MainIni); int n = -1;
@@ -914,7 +1052,7 @@ namespace TvCheckup
                 bool forced = fix.Id == "shortcut" && Relocating(ctx, ids);   // the copy needs a way to start it
                 if (fix.Id == "relocate" || !(ids.Contains(fix.Id) || forced)) continue;
                 // One failed fix must not stop the others: note it and carry on.
-                try { ApplyOne(ctx, fix, target, b, res); }
+                try { ApplyOne(ctx, fix, target, b, res, progress); }
                 catch (Exception e) { res.Failed.Add(fix.Title); res.Log.Add("FAILED: " + fix.Title + " (" + e.Message + ")"); }
             }
             return res;
@@ -957,7 +1095,7 @@ namespace TvCheckup
             return Regex.Replace(text, Regex.Escape(from) + @"(?=[\\/""]|$)", to.Replace("$", "$$"), RegexOptions.IgnoreCase);
         }
 
-        static void ApplyOne(Context ctx, FixDef fix, string target, Backup b, ApplyResult res)
+        static void ApplyOne(Context ctx, FixDef fix, string target, Backup b, ApplyResult res, Action<string> progress)
         {
             {
                 if (fix.Wants != null) { if (ApplyWants(target, fix.Wants, b)) res.Log.Add("Done: " + fix.Title); return; }
@@ -1030,6 +1168,27 @@ namespace TvCheckup
                             fi.Delete();
                         }
                         if (files.Count > 0) res.Log.Add("Moved the old no-fog hack (" + string.Join(", ", files.Select(Path.GetFileName)) + ") into the backup folder");
+                        break;
+                    }
+                    case "bringover":
+                    {
+                        var bo = ctx.Bring;
+                        if (bo == null) break;
+                        var todo = bo.Files.Where(kv => !File.Exists(Sub(target, kv.Key)) && File.Exists(kv.Value)).ToList();
+                        long bytes = todo.Sum(kv => { try { return new FileInfo(kv.Value).Length; } catch { return 0L; } });
+                        var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(target)));
+                        if (drive.AvailableFreeSpace < bytes + 268435456L) throw new IOException(string.Format("Not enough free space on {0} for {1:N1} GB.", drive.Name, bytes / 1073741824.0));
+                        int done = 0; long copied = 0;
+                        foreach (var kv in todo)
+                        {
+                            string dst = Sub(target, kv.Key);
+                            b.BackupFile(kv.Key);                       // logs it as added, so Undo moves it out
+                            Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                            File.Copy(kv.Value, dst, false);
+                            try { var fi = new FileInfo(dst); if (fi.IsReadOnly) fi.IsReadOnly = false; copied += fi.Length; } catch { }
+                            if (++done % 20 == 0 && progress != null) progress(string.Format("Bringing your files over: {0} of {1} ({2:N1} of {3:N1} GB)...", done, todo.Count, copied / 1073741824.0, bytes / 1073741824.0));
+                        }
+                        res.Log.Add(string.Format("Brought over {0} file(s) ({1:N1} GB) from {2}", done, copied / 1073741824.0, bo.From));
                         break;
                     }
                     case "cursor":
@@ -1188,7 +1347,7 @@ namespace TvCheckup
             string log = Path.Combine(last, "changed.txt");
             if (File.Exists(log))
             {
-                var readOnly = new List<string>();
+                var readOnly = new List<string>(); var movedOut = new List<string>();
                 // Newest change first, so two changes to one setting end at the original value.
                 foreach (string line in File.ReadAllLines(log, Encoding.UTF8).Reverse())
                 {
@@ -1237,13 +1396,16 @@ namespace TvCheckup
                                 // Moved, never deleted: it may be a save the player has used since.
                                 string keep = Sub(last, "removed/" + rel);
                                 Directory.CreateDirectory(Path.GetDirectoryName(keep));
-                                File.Copy(dst, keep, true); File.Delete(dst);
-                                outp.Add("Moved out " + rel);
+                                if (File.Exists(keep)) File.Delete(keep);
+                                try { File.Move(dst, keep); } catch { File.Copy(dst, keep, true); File.Delete(dst); }
+                                movedOut.Add(rel);
                             }
                             break;
                         }
                     }
                 }
+                if (movedOut.Count <= 10) outp.AddRange(movedOut.Select(x => "Moved out " + x));
+                else outp.Add("Moved out the " + movedOut.Count + " files that were added (kept in " + Path.Combine(last, "removed") + ")");
                 // Last, because the marks would block putting the files back.
                 foreach (string rel in readOnly)
                 {
