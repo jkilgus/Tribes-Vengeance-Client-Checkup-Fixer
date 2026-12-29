@@ -116,7 +116,7 @@ What it does NOT do
 
 Checking the program yourself
 - The exe's SHA-256 is:
-  3ec4cbc2dd217b8c66b840f167900a459ffe95b38e12adffc2fd6ec3b126fd3d
+  ab1c9a0138567a9825c99019d8ed01d671d843fd35554c844bd380ce9566182b
   (In PowerShell: Get-FileHash "Tribes Vengeance Checkup.exe")
 - Right-click the exe > Properties > Details shows its name and version.
 - "source" has every line of it. To build your own copy from that source with
