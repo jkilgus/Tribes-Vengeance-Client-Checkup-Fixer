@@ -1,0 +1,7 @@
+*.exe
+!test/*.exe
+*.pdb
+bin/
+obj/
+ref-net48/
+*.zip

@@ -1,0 +1,3 @@
+# Backup master servers for the Tribes Vengeance Checkup, tried in this order
+# when the normal server list is down. One name or IP address per line.
+# The built-in backup (chompo.asuscomm.com) is tried after these.
