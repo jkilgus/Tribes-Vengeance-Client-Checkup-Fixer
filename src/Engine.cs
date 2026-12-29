@@ -80,7 +80,7 @@ namespace TvCheckup
         public const string MainIni = "Program/Bin/TV_CD_DVD.ini";
         public const string UserIni = "Program/Bin/User.ini";
         const int SafeCache = 256, MaxCache = 512;
-        const string GoodNetSpeed = "100000", GoodTickRate = "100";
+        const string GoodNetSpeed = "100000", GoodTickRate = "100", GoodDemoRate = "200";
         const string FrameCapSection = "Engine.LevelInfo";
 
         // Overrides, for testing only.
@@ -724,6 +724,8 @@ namespace TvCheckup
             new Want(UserIni, "Engine.PlayerController", "bDynamicNetSpeed", "False", false),
         };
         static readonly Want[] VideoMemWants = { new Want(MainIni, "Compatibility", "RequireMinSpec", "False", false) };
+        // The demo recorder writes a frame only when 1/NetServerMaxTickRate seconds have passed since the last one.
+        static readonly Want[] DemoRateWants = { new Want(MainIni, "Engine.DemoRecDriver", "NetServerMaxTickRate", GoodDemoRate, true) };
 
         public const string FrameCapHelp =
             "Tribes' physics break above about 200 fps, so the frame rate must never be fully unlimited.\r\n\r\n" +
@@ -749,6 +751,8 @@ namespace TvCheckup
                 new FixDef { Id = "framerate", DefaultOn = false, Title = "Frame rate safe for Tribes physics (90 cap, or 200 set outside the game)", Why = FrameCapHelp },
                 new FixDef { Id = "cursor", Title = "Make menu clicks land on the arrow tip",
                     Why = "The menu arrow's picture has an empty top row, but the game puts the click point at the picture's corner, so clicks land a few pixels above the tip (more on bigger screens: about 2 px at 1080p, 5 px at 4K). This moves the arrow's hot spot down one row (MouseCursorOffset Y=0.03125 in Content\\System\\GuiBase.ini). Only the arrow's line is changed, and only if it's still the stock 0,0; a value you set yourself is left alone." },
+                new FixDef { Id = "demorate", Wants = DemoRateWants, Title = "Record demos at your full frame rate (smoother replays)",
+                    Why = "The game's own recorder (demorec) writes at most 60 frames a second, and at the game's 90 fps that works out as every second frame: about 45 a second. That's why fast players look choppy in a demo next to live play. This raises the recorder's limit to 200 (NetServerMaxTickRate under [Engine.DemoRecDriver] in TV_CD_DVD.ini), so a new demo keeps every frame you saw.\r\n\r\nOnly new recordings change, and their files come out about twice as big. Demos you already have stay as they are. Online play isn't touched: this setting is only read by the demo recorder. A value already higher is left alone." },
                 new FixDef { Id = "hosts", WritesGame = false, Title = "Stop server browser freezes from old hosts-file lines",
                     Why = "The game asks for the server list from tribesv.ms15.tribesv.org (and two other tribesv names). Lines left in Windows' hosts file from an old master-server test or the OpenSpy days can send those names to an address where no master answers, like 127.0.0.1. Then the whole game freezes for a couple of seconds or more every time the server list refreshes.\r\n\r\nThe check tries each address the hosts file names for those servers. Lines where a master answers are left alone. Lines where nothing answers are turned off by putting # in front (not deleted), so the game finds the real master again. The hosts file is backed up first and Undo puts it back. Changing it needs admin permission." },
                 new FixDef { Id = "hostsadd", DefaultOn = false, WritesGame = false, Title = "Backup master server (for when the server list is down)",

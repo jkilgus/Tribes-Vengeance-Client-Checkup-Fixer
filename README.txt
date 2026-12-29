@@ -1,4 +1,4 @@
-Tribes: Vengeance Checkup 1.8
+Tribes: Vengeance Checkup 1.9
 =============================
 
 One program that looks at the Tribes: Vengeance already installed on your PC,
@@ -53,6 +53,11 @@ What it checks and can fix (all on YOUR side, the client)
   has an empty top row, so it moves the click point down one row
   (Content\System\GuiBase.ini). Only the stock setting is changed; a value
   you set yourself stays.
+- Demo recordings at your full frame rate. The game's recorder (demorec)
+  writes at most 60 frames a second, which at 90 fps works out as every
+  second frame, so fast players look choppy in a demo. This raises the limit
+  to 200 (NetServerMaxTickRate under [Engine.DemoRecDriver]). Only new demos
+  change, and their files get about twice as big. A higher value is left alone.
 - Frame rate safety. Tribes' physics break above about 200 fps. The game can
   only cap itself at 90 (its default, safe) or not at all; it can't stop at
   200 by itself. If yours is uncapped the row says CHECK THIS: leave it if you
@@ -111,12 +116,16 @@ What it does NOT do
 
 Checking the program yourself
 - The exe's SHA-256 is:
-  3ec4cbc2dd217b8c66b840f167900a459ffe95b38e12adffc2fd6ec3b126fd3d
+  ab1c9a0138567a9825c99019d8ed01d671d843fd35554c844bd380ce9566182b
   (In PowerShell: Get-FileHash "Tribes Vengeance Checkup.exe")
 - Right-click the exe > Properties > Details shows its name and version.
 - "source" has every line of it. To build your own copy from that source with
   the C# compiler that already comes with Windows, double-click
   source\build.bat. Your build works the same, but its hash will differ.
+
+What changed in 1.9
+- New: demos record every frame instead of every second one, so new
+  recordings play back as smooth as the match looked.
 
 What changed in 1.8
 - Bring-over now shows the exact settings lines that switch on your
